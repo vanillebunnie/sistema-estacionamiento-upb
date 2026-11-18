@@ -1,0 +1,18 @@
+{
+  "name": "upb-parking-sensor-simulator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Backend de simulación de telemetría para el Sistema de Estacionamiento Universitario UPB",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}
