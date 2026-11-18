@@ -1,0 +1,26 @@
+# Node
+node_modules/
+npm-debug.log*
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Logs / runtime
+logs/
+*.log
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Electron builds
+dist/
+release/
+out/
+
+# Coverage
+coverage/
