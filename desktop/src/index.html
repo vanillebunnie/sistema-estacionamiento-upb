@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src http://127.0.0.1:8787; style-src 'self'; script-src 'self'" />
+  <title>UPB Parking Monitor</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="titlebar">
+      <div class="brand compact">
+        <div class="brand-mark">P</div>
+        <div>
+          <strong>Estacionamiento UPB</strong>
+          <span>Monitoreo universitario</span>
+        </div>
+      </div>
+      <div class="drag-region"></div>
+      <div class="window-actions" aria-label="Controles de ventana">
+        <button id="minimizeBtn" title="Minimizar" aria-label="Minimizar">—</button>
+        <button id="maximizeBtn" title="Maximizar" aria-label="Maximizar">□</button>
+        <button id="closeBtn" class="danger-hover" title="Cerrar" aria-label="Cerrar">×</button>
+      </div>
+    </header>
+
+    <aside class="sidebar">
+      <nav>
+        <button class="nav-item active" data-page="dashboard"><span>⌂</span> Resumen</button>
+        <button class="nav-item" data-page="telemetry"><span>⌁</span> Telemetría</button>
+        <button class="nav-item" data-page="simulator"><span>◉</span> Simulador</button>
+        <button class="nav-item" data-page="alerts"><span>△</span> Alertas</button>
+        <button class="nav-item" data-page="settings"><span>⚙</span> Configuración</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="connection-row">
+          <span id="connectionDot" class="status-dot offline"></span>
+          <div>
+            <strong id="connectionText">Sin conexión</strong>
+            <span>Backend local</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="content">
+      <section class="page active" id="page-dashboard">
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">SISTEMA DE MONITOREO</p>
+            <h1>¿Hay lugar para estacionarse?</h1>
+            <p>Consulta la disponibilidad del estacionamiento interno antes de entrar.</p>
+          </div>
+          <div class="heading-actions">
+            <span class="pill" id="dataSourcePill">SIMULADOR</span>
+            <span class="timestamp" id="lastUpdate">Sin datos</span>
+          </div>
+        </div>
+
+        <div class="availability-hero panel">
+          <div>
+            <p class="eyebrow">DISPONIBILIDAD ACTUAL</p>
+            <div class="availability-number" id="freeSpacesValue">--</div>
+            <div class="availability-caption">espacios disponibles</div>
+          </div>
+          <div class="availability-advice">
+            <span class="availability-dot" id="availabilityDot"></span>
+            <div><strong id="availabilityMessage">Esperando datos</strong><p id="availabilityDetail">La recomendación aparecerá al conectar el sistema.</p></div>
+          </div>
+        </div>
+
+        <div class="metric-grid compact-metrics">
+          <article class="metric-card primary-card">
+            <div class="metric-label">Ocupación</div>
+            <div class="metric-value"><span id="occupancyValue">--</span><small>%</small></div>
+            <div class="progress-track"><div id="occupancyBar" class="progress-fill"></div></div>
+            <div class="metric-foot"><span id="vehiclesValue">-- vehículos</span><span id="capacityValue">-- cajones</span></div>
+          </article>
+          <article class="metric-card">
+            <div class="metric-label">Batería</div>
+            <div class="metric-value"><span id="batteryValue">--</span><small> V</small></div>
+            <div class="metric-foot"><span id="batteryState">Esperando datos</span></div>
+          </article>
+          <article class="metric-card">
+            <div class="metric-label">Señal Wi‑Fi</div>
+            <div class="metric-value"><span id="wifiValue">--</span><small> dBm</small></div>
+            <div class="metric-foot"><span id="wifiState">Esperando datos</span></div>
+          </article>
+        </div>
+
+        <div class="panel-grid">
+          <article class="panel">
+            <div class="panel-heading"><div><h2>Nodo principal</h2><p>ESP32-CAM + OV2640</p></div><span class="status-badge ok" id="nodeStatus">Activo</span></div>
+            <dl class="details-grid">
+              <div><dt>Identificador</dt><dd id="nodeCode">ESP32CAM-UPB-01</dd></div>
+              <div><dt>Confianza IA</dt><dd id="confidenceValue">--</dd></div>
+              <div><dt>Inferencia</dt><dd id="inferenceValue">-- ms</dd></div>
+              <div><dt>Bluetooth</dt><dd id="bluetoothValue">-- dBm</dd></div>
+            </dl>
+          </article>
+
+          <article class="panel">
+            <div class="panel-heading"><div><h2>Salud del sistema</h2><p>Diagnóstico automático</p></div></div>
+            <div id="healthList" class="health-list">
+              <div class="health-item"><span class="health-icon ok">✓</span><div><strong>Esperando telemetría</strong><p>El diagnóstico aparecerá al conectar el backend.</p></div></div>
+            </div>
+          </article>
+        </div>
+
+        <article class="privacy-note">
+          <span>◉</span>
+          <div><strong>Privacidad por diseño</strong><p>La aplicación solo muestra conteos y estado del sistema. No muestra ni almacena fotografías de vehículos, personas o placas.</p></div>
+        </article>
+      </section>
+
+      <section class="page" id="page-telemetry">
+        <div class="page-heading"><div><p class="eyebrow">DATOS EN VIVO</p><h1>Telemetría</h1><p>Últimas muestras generadas por cada canal.</p></div></div>
+        <article class="panel">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Sensor</th><th>Variable</th><th>Valor</th><th>Unidad</th><th>Fecha y hora</th></tr></thead>
+              <tbody id="telemetryTable"><tr><td colspan="5" class="empty-cell">Esperando datos…</td></tr></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <section class="page" id="page-simulator">
+        <div class="page-heading"><div><p class="eyebrow">PROTOTIPO</p><h1>Simulador de sensores</h1><p>Controla el backend de pruebas sin depender del hardware físico.</p></div></div>
+        <div class="panel-grid simulator-layout">
+          <article class="panel">
+            <div class="panel-heading"><div><h2>Controles</h2><p>Generación automática de muestras</p></div><span id="simStatus" class="status-badge">Desconocido</span></div>
+            <div class="control-stack">
+              <label>Intervalo de cámara <span id="intervalLabel">1000 ms</span><input id="intervalRange" type="range" min="500" max="5000" step="250" value="1000" /></label>
+              <label>Capacidad de la zona<input id="capacityInput" type="number" min="1" max="500" value="40" /></label>
+              <div class="button-row"><button class="button primary" id="startBtn">Iniciar</button><button class="button" id="stopBtn">Detener</button><button class="button ghost" id="resetBtn">Reiniciar valores</button></div>
+            </div>
+          </article>
+          <article class="panel console-panel">
+            <div class="panel-heading"><div><h2>Consola de muestras</h2><p>Verificación de frecuencia e identificación</p></div><button class="text-button" id="clearConsoleBtn">Limpiar</button></div>
+            <div id="sampleConsole" class="sample-console"><div class="console-empty">Las muestras aparecerán aquí.</div></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="page" id="page-alerts">
+        <div class="page-heading"><div><p class="eyebrow">ESTADO DEL HARDWARE</p><h1>Alertas</h1><p>Batería, conectividad y ocupación.</p></div></div>
+        <div id="alertsContainer" class="alerts-container"><article class="panel empty-state"><div class="empty-symbol">✓</div><h2>Sin alertas activas</h2><p>El sistema mostrará aquí cualquier incidencia detectada.</p></article></div>
+      </section>
+
+      <section class="page" id="page-settings">
+        <div class="page-heading"><div><p class="eyebrow">PREFERENCIAS</p><h1>Configuración</h1><p>Apariencia y conexión del prototipo.</p></div></div>
+        <article class="panel settings-panel">
+          <div class="setting-row"><div><strong>Modo oscuro</strong><p>La aplicación inicia en modo claro.</p></div><button id="themeToggle" class="switch" role="switch" aria-checked="false"><span></span></button></div>
+          <div class="setting-row"><div><strong>Backend</strong><p id="backendUrlText">http://127.0.0.1:8787</p></div><span class="status-badge" id="backendStatus">Sin conexión</span></div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
