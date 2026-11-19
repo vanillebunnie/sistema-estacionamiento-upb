@@ -7,7 +7,10 @@ export class TelemetryRepository {
   }
 
   async connect() {
-    if (!this.enabled) return false;
+    if (!this.enabled) {
+      console.warn('[db] DATABASE_URL no configurada. La telemetría solo se mostrará en consola.');
+      return false;
+    }
 
     try {
       const { Pool } = await import('pg');
