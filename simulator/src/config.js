@@ -1,3 +1,5 @@
+import 'dotenv/config';
+
 const numberFromEnv = (name, fallback) => {
   const parsed = Number(process.env[name]);
   return Number.isFinite(parsed) ? parsed : fallback;
