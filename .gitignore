@@ -24,3 +24,6 @@ out/
 
 # Coverage
 coverage/
+
+# Estado y clave local de autenticación
+web/.private/

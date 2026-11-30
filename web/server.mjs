@@ -1,10 +1,11 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { ParkingSensorSimulator } from '../simulator/src/simulator.js';
 import { CAPACITY, PLAN, project } from './parking.mjs';
-import { Store, verifyPassword } from './store.mjs';
+import { Store } from './store.mjs';
+import { Accounts } from './accounts.mjs';
 for(const path of ['./.env','../simulator/.env']){try{process.loadEnvFile(fileURLToPath(new URL(path,import.meta.url)));}catch(e){if(e.code!=='ENOENT')throw e;}}
 const host=process.env.WEB_HOST||'127.0.0.1',port=Number(process.env.WEB_PORT||8788),id=Number(process.env.NODE_DB_ID||1);
 const adminEmail=(process.env.ADMIN_EMAIL||'').trim().toLowerCase(),adminPassword=process.env.ADMIN_PASSWORD||'';
@@ -14,19 +15,31 @@ if(adminPassword&&adminPassword.length<12)throw Error('ADMIN_PASSWORD debe tener
 const assets={ '/':['index.html','text/html; charset=utf-8'],'/index.html':['index.html','text/html; charset=utf-8'],'/admin':['admin.html','text/html; charset=utf-8'],'/upb.png':['upb.png','image/png']};
 for(const a of Object.values(assets))a.push(await readFile(new URL('./public/'+a[0],import.meta.url)));
 const store=new Store(process.env.DATABASE_URL||'',id);await store.connect();
+const secure=process.env.COOKIE_SECURE==='1',adminOrigin=process.env.ADMIN_ORIGIN||'',trustProxy=process.env.TRUST_PROXY==='1';
+if(adminOrigin&&(!secure||!trustProxy||!/^https:\/\/[^/]+$/.test(adminOrigin)))throw Error('ADMIN_ORIGIN requiere HTTPS, COOKIE_SECURE=1 y TRUST_PROXY=1');
+const accounts=new Accounts(store,{file:process.env.AUTH_STATE_PATH||fileURLToPath(new URL('./.private/auth.json',import.meta.url)),email:adminEmail,password:adminPassword,name:(process.env.ADMIN_NAME||'Cuenta principal').trim().slice(0,120),secure});
+await accounts.init();
 const simulator=new ParkingSensorSimulator({capacity:CAPACITY,nodeId:id,nodeCode:store.node?.codigo_identificador||process.env.NODE_CODE||'ESP32CAM-UPB-01',intervals:{vehicles:interval,confidence:Number(process.env.CONFIDENCE_INTERVAL_MS||1000),inference:Number(process.env.INFERENCE_INTERVAL_MS||1000),battery:Number(process.env.BATTERY_INTERVAL_MS||5000),wifi:Number(process.env.WIFI_INTERVAL_MS||2000),bluetooth:Number(process.env.BLUETOOTH_INTERVAL_MS||2000)}});
 let state=null,lastRecord=null,mode=store.node?.estado_operativo==='mantenimiento'?'maintenance':store.node?.estado_operativo==='inactivo'?'paused':'active',notice='',timer=null,queue=Promise.resolve(),pending=0,controlling=false;
 let thresholds={battery:3.45,wifi:-78};const activeAlerts=new Set();let slotEvents=[];
 function publish(r){if(mode!=='active')return;const previous=state;state=project(r,state,Math.random,interval);lastRecord=r;if(previous)for(const s of state.slots){const p=previous.slots.find(x=>x.id===s.id);if(p&&p.occupied!==s.occupied)slotEvents.unshift({id:s.id,occupied:s.occupied,at:state.updatedAt});}slotEvents=slotEvents.slice(0,200);const alerts=[['bateria_baja',r.voltaje_bateria<=thresholds.battery,'Nivel bajo de batería'],['senal_debil',r.rssi_wifi<=thresholds.wifi,'Señal Wi-Fi débil']];if(pending<10){pending++;queue=queue.then(async()=>{await store.save(r);for(const [type,on,desc] of alerts){if(on&&!activeAlerts.has(type)){await store.alert(type,desc);activeAlerts.add(type);}if(!on)activeAlerts.delete(type);}}).catch(()=>{store.error='No se pudo registrar una incidencia';}).finally(()=>pending--);}else{store.error='Escrituras pendientes: se omitió una muestra';}}
 simulator.on('record',publish);if(mode==='active')simulator.start();
-const sessions=new Map(),attempts=new Map();const cookieName='upb_admin';const digest=s=>createHash('sha256').update(s).digest();const same=(a,b)=>timingSafeEqual(digest(a),digest(b));
-function cookie(req){return (req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookieName+'='))?.slice(cookieName.length+1)||'';}
-async function auth(req){const token=cookie(req),s=sessions.get(token);if(!s||s.expires<Date.now()){sessions.delete(token);return null;}if(s.user.id_usuario){const u=await store.findUser(s.user.correo);if(!u?.activo||!['Administrador','Operador'].includes(u.nombre_perfil)){sessions.delete(token);return null;}s.user.nombre_perfil=u.nombre_perfil;}return s.user;}
-const base={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"};
+// Hashes de los scripts exactos: sin unsafe-inline para JavaScript.
+const scriptHashes=[...new Set(Object.values(assets).filter(a=>a[1].startsWith('text/html')).flatMap(a=>[...a[2].toString('utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>"'sha256-"+createHash('sha256').update(m[1]).digest('base64')+"'")))].join(' ');
+const base={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Cross-Origin-Resource-Policy':'same-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src "+scriptHashes+"; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",...(adminOrigin?{'Strict-Transport-Security':'max-age=31536000'}:{})};
+function adminTransport(req,ip){
+  const loopback=ip==='127.0.0.1'||ip==='::1'||ip==='::ffff:127.0.0.1';
+  if(!loopback)return false;
+  const forwarded=req.headers['x-forwarded-proto'];
+  const expected=adminOrigin||'http://'+req.headers.host;
+  if(adminOrigin){if(!trustProxy||forwarded!=='https')return false;}
+  else if(forwarded||req.headers['x-forwarded-host']||! /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host||''))return false;
+  if(req.headers.origin&&req.headers.origin!==expected)return false;
+  return req.headers['sec-fetch-site']!=='cross-site';
+}
 function json(res,status,data,extra={}){res.writeHead(status,{...base,'Content-Type':'application/json; charset=utf-8',...extra});res.end(JSON.stringify(data));}
 function publicState(){const data=state||{total:28,slots:PLAN.map(s=>({...s,occupied:null})),updatedAt:null};const live=mode==='active'&&state&&Date.now()-Date.parse(state.updatedAt)<=state.staleAfterMs;return {...data,...(!live?{available:null,occupied:null,change:null,slots:data.slots.map(s=>({...s,occupied:null}))}:{}),mode,notice:mode==='maintenance'?'El sistema de monitoreo está en mantenimiento.':mode==='restarting'?'El sistema se está reiniciando.':mode==='paused'?'El monitoreo está temporalmente detenido.':notice};}
-function safeUser(u){return {correo:u.correo,nombre_completo:u.nombre_completo,nombre_perfil:u.nombre_perfil,id_usuario:u.id_usuario};}
-async function body(req){let s='';for await(const b of req){s+=b;if(s.length>16000)throw Error('Solicitud demasiado grande');}return JSON.parse(s||'{}');}
+async function body(req){let s='';for await(const b of req){s+=b;if(s.length>16000)throw Error('Solicitud demasiado grande');}const value=JSON.parse(s||'{}');if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Solicitud inválida');return value;}
 const date=v=>{if(!v)return null;const d=new Date(v);if(!Number.isFinite(+d))throw Error('Fecha inválida');return d.toISOString();};
 async function control(b,u){if(controlling||mode==='restarting')throw Error('Hay una operación en curso');controlling=true;try{const action=b.action;if(!['pause','resume','maintenance','restart','configure'].includes(action))throw Error('Acción inválida');const nextInterval=action==='configure'?Number(b.seconds)*1000:interval;if(!Number.isInteger(nextInterval)||nextInterval<1000||nextInterval>300000)throw Error('Frecuencia: 1 a 300 segundos');const next=action==='pause'?'paused':action==='maintenance'?'maintenance':action==='resume'?'active':action==='restart'?'restarting':mode;
   const wasActive=mode==='active';simulator.stop();await queue;try{await store.setNode(next==='active'?'activo':next==='maintenance'?'mantenimiento':'inactivo',nextInterval/1000);}catch(e){if(wasActive)simulator.start();throw e;}
@@ -34,11 +47,15 @@ async function control(b,u){if(controlling||mode==='restarting')throw Error('Hay
   if(action==='restart'){state=null;lastRecord=null;timer=setTimeout(async()=>{try{await store.setNode('activo',interval/1000);simulator.reset();mode='active';simulator.start();store.event(u.correo,'restart_complete');}catch{mode='paused';store.error='No se pudo completar el reinicio';}},2500);}else if(mode==='active')simulator.start();return publicState();
 }finally{controlling=false;}}
 const server=http.createServer(async(req,res)=>{try{const url=new URL(req.url,'http://localhost'),path=url.pathname,method=req.method,ip=req.socket.remoteAddress||'127.0.0.1';if(['GET','HEAD'].includes(method)&&assets[path]){const a=assets[path];res.writeHead(200,{...base,'Content-Type':a[1]});return res.end(method==='HEAD'?undefined:a[2]);}if(method==='GET'&&path==='/api/availability')return json(res,200,publicState());if(!path.startsWith('/api/admin/'))return json(res,404,{error:'No encontrado'});
-if(method==='POST'&&(req.headers['x-upb-request']!=='1'||!req.headers['content-type']?.startsWith('application/json')))return json(res,403,{error:'Solicitud no autorizada'});
-if(path==='/api/admin/login'&&method==='POST'){const now=Date.now();for(const [k,v] of attempts)if(v.until<now)attempts.delete(k);let a=attempts.get(ip)||{count:0,until:now+60000};if(a.count>=8)return json(res,429,{error:'Demasiados intentos. Intenta en un minuto.'});const b=await body(req),email=String(b.email||'').trim().toLowerCase(),password=String(b.password||'');if(email.length>100||password.length>256)return json(res,400,{error:'Credenciales inválidas'});let u=null,found=null;if(adminEmail&&adminPassword&&same(email,adminEmail)&&same(password,adminPassword))u={correo:adminEmail,nombre_completo:'Administrador',nombre_perfil:'Administrador'};else{found=await store.findUser(email);if(found?.activo&&['Administrador','Operador'].includes(found.nombre_perfil)&&verifyPassword(password,found.password_hash))u=safeUser(found);}await store.access(found,ip,Boolean(u));store.event(email||'desconocido',u?'login':'login_failed');if(!u){a.count++;attempts.set(ip,a);return json(res,401,{error:'Correo o contraseña incorrectos'});}attempts.delete(ip);for(const [k,v] of sessions)if(v.expires<now)sessions.delete(k);if(sessions.size>=200)return json(res,503,{error:'Demasiadas sesiones'});sessions.delete(cookie(req));const token=randomBytes(32).toString('hex');sessions.set(token,{user:u,expires:now+8*3600000});return json(res,200,u,{'Set-Cookie':`${cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${process.env.COOKIE_SECURE==='1'?'; Secure':''}`});}
-const u=await auth(req);if(!u)return json(res,401,{error:'Inicia sesión'});const admin=u.nombre_perfil==='Administrador';
-if(method==='POST'&&path==='/api/admin/logout'){sessions.delete(cookie(req));store.event(u.correo,'logout');return json(res,200,{ok:true},{'Set-Cookie':`${cookieName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`});}
-if(method==='GET'&&path==='/api/admin/session')return json(res,200,u);
+if(!adminTransport(req,ip))return json(res,403,{error:'La administración requiere acceso local o HTTPS configurado.'});
+if(method==='POST'&&(req.headers['x-upb-request']!=='1'||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||'')))return json(res,403,{error:'Solicitud no autorizada'});
+const route=path.slice('/api/admin/'.length);
+if(['login','mfa','recover','session','logout','account','account/mfa/start','account/mfa/confirm','account/mfa/disable','account/recovery'].includes(route)){
+  const payload=method==='POST'?await body(req):{};
+  const result=await accounts.exclusive(()=>accounts.route(route,method,req,payload,ip));
+  return json(res,result.status,result.data,result.headers);
+}
+const u=await accounts.auth(req);if(!u)return json(res,401,{error:'Inicia sesión'});const admin=u.nombre_perfil==='Administrador';
 if(method==='GET'&&path==='/api/admin/status')return json(res,200,{public:publicState(),record:lastRecord,interval:interval/1000,thresholds,notice,db:{mode:store.mode,error:store.error,saved:store.saved,lastSaved:store.lastSaved,node:store.node},slotEvents,events:store.events,alerts:await store.listAlerts(),nodeCode:simulator.options.nodeCode});
 if(method==='GET'&&path==='/api/admin/history'){const from=date(url.searchParams.get('from')),to=date(url.searchParams.get('to'));if(from&&to&&from>to)return json(res,400,{error:'Periodo inválido'});return json(res,200,{rows:await store.history(from,to),mode:store.mode});}
 if(method==='GET'&&path==='/api/admin/catalog')return json(res,200,{nodes:await store.catalog(),plan:publicState().slots,capacity:CAPACITY});
@@ -46,8 +63,9 @@ if(method==='POST'&&path==='/api/admin/ack'){if(store.mode==='error')return json
 if(!admin)return json(res,403,{error:'Se requiere perfil Administrador'});
 if(method==='POST'&&path==='/api/admin/control'){const b=await body(req);if(b.action==='configure'&&(!Number.isFinite(Number(b.battery))||Number(b.battery)<0||Number(b.battery)>5||!Number.isFinite(Number(b.wifi))||Number(b.wifi)<-127||Number(b.wifi)>0))return json(res,400,{error:'Umbrales inválidos'});return json(res,200,await control(b,u));}
 if(method==='GET'&&path==='/api/admin/users')return json(res,200,await store.listUsers());
-if(method==='POST'&&path==='/api/admin/users'){if(store.mode==='error')return json(res,503,{error:'PostgreSQL no está conectado'});const b=await body(req);if(b.id!=null){if(String(b.id)===String(u.id_usuario))return json(res,400,{error:'No puedes desactivar tu propia cuenta'});await store.setUser(b.id,b.active===true);store.event(u.correo,'user_status',String(b.id));}else{const name=String(b.name||'').trim(),email=String(b.email||'').trim().toLowerCase(),password=String(b.password||'');if(!name||name.length>120||!/^\S+@\S+\.\S+$/.test(email)||email.length>100||email===adminEmail||password.length<12||password.length>128||!['Administrador','Operador','Consulta'].includes(b.role))return json(res,400,{error:'Revisa los datos; contraseña mínima de 12 caracteres'});await store.createUser(name,email,password,b.role);store.event(u.correo,'user_create',email);}return json(res,200,{ok:true});}
+if(method==='POST'&&path==='/api/admin/users'){if(store.mode==='error')return json(res,503,{error:'PostgreSQL no está conectado'});const b=await body(req);if(b.id!=null){if(String(b.id)===String(u.id_usuario))return json(res,400,{error:'No puedes desactivar tu propia cuenta'});await accounts.exclusive(async()=>{await store.setUser(b.id,b.active===true);if(store.mode==='memory')await accounts.save();});store.event(u.correo,'user_status',String(b.id));}else{const name=String(b.name||'').trim(),email=String(b.email||'').trim().toLowerCase(),password=String(b.password||'');if(!name||name.length>120||!/^\S+@\S+\.\S+$/.test(email)||email.length>100||password.length<12||password.length>128||!['Administrador','Operador','Consulta'].includes(b.role))return json(res,400,{error:'Revisa los datos; contraseña mínima de 12 caracteres'});await accounts.exclusive(async()=>{await store.createUser(name,email,password,b.role);if(store.mode==='memory')await accounts.save();});store.event(u.correo,'user_create',email);}return json(res,200,{ok:true});}
 return json(res,404,{error:'No encontrado'});
-}catch(e){console.error('[admin]',e.code||e.message);return json(res,400,{error:e.code?'No se pudo completar la operación en la base de datos':String(e.message||'Error').slice(0,180)});}});
+}catch(e){console.error('[admin]',e.code||e.name);const known=['Hay una operación en curso','Acción inválida','Frecuencia: 1 a 300 segundos','PostgreSQL no está conectado','Fecha inválida','Solicitud inválida','Solicitud demasiado grande','Correo ya registrado','Perfil inexistente'];return json(res,400,{error:known.includes(e.message)?e.message:'No se pudo completar la operación.'});}});
+server.requestTimeout=15000;server.headersTimeout=10000;server.maxHeadersCount=80;
 server.listen(port,host,()=>console.log(`UPB: http://${host}:${port} | Administración: /admin | Base: ${store.mode}`));
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{clearTimeout(timer);simulator.stop();await queue;await store.close();server.close(()=>process.exit(0));});

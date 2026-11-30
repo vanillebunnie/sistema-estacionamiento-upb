@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 const require = createRequire(new URL('../simulator/package.json', import.meta.url));
 export function hashPassword(password) { const salt=randomBytes(16).toString('hex'); return `scrypt:${salt}:${scryptSync(password,salt,64).toString('hex')}`; }
 export function verifyPassword(password, hash) { try {const [kind,salt,key]=hash.split(':'); if(kind!=='scrypt'||!/^\w{32}$/.test(salt)||! /^[0-9a-f]{128}$/.test(key))return false; return timingSafeEqual(Buffer.from(key,'hex'),scryptSync(password,salt,64));}catch{return false;} }
@@ -18,7 +18,12 @@ export class Store {
   async findUser(email){if(this.pool)return (await this.pool.query('SELECT u.id_usuario,u.correo,u.nombre_completo,u.password_hash,u.activo,p.nombre_perfil FROM usuarios u JOIN perfiles p USING(id_perfil) WHERE lower(u.correo)=lower($1)',[email])).rows[0];return this.users.find(u=>u.correo===email);}
   async access(user,ip,ok){if(this.pool&&user?.id_usuario){await this.pool.query('INSERT INTO bitacora_accesos (id_usuario,direccion_ip,exitoso) VALUES ($1,$2,$3)',[user.id_usuario,ip,ok]);}}
   async listUsers(){if(this.pool)return (await this.pool.query('SELECT u.id_usuario,u.correo,u.nombre_completo,u.activo,p.nombre_perfil FROM usuarios u JOIN perfiles p USING(id_perfil) ORDER BY u.id_usuario')).rows;return this.users.map(({password_hash,...u})=>u);}
-  async createUser(name,email,password,role){const hash=hashPassword(password);if(this.pool){const r=await this.pool.query('INSERT INTO usuarios (id_perfil,nombre_completo,correo,password_hash) SELECT id_perfil,$1,$2,$3 FROM perfiles WHERE nombre_perfil=$4 RETURNING id_usuario',[name,email,hash,role]);if(!r.rowCount)throw Error('Perfil inexistente');}else{if(await this.findUser(email))throw Error('Correo ya registrado');this.users.push({id_usuario:Date.now(),nombre_completo:name,correo:email,password_hash:hash,nombre_perfil:role,activo:true});}}
+  async createUser(name,email,password,role){const hash=hashPassword(password);if(this.pool){const r=await this.pool.query('INSERT INTO usuarios (id_perfil,nombre_completo,correo,password_hash) SELECT id_perfil,$1,$2,$3 FROM perfiles WHERE nombre_perfil=$4 RETURNING id_usuario',[name,email,hash,role]);if(!r.rowCount)throw Error('Perfil inexistente');}else{if(await this.findUser(email))throw Error('Correo ya registrado');this.users.push({id_usuario:randomUUID(),nombre_completo:name,correo:email,password_hash:hash,nombre_perfil:role,activo:true});}}
   async setUser(id,active){if(this.pool)await this.pool.query('UPDATE usuarios SET activo=$1 WHERE id_usuario=$2',[active,id]);else{const u=this.users.find(x=>String(x.id_usuario)===String(id));if(u)u.activo=active;}}
+  async updateAccount(id,name,email,password){
+    const pw=password?hashPassword(password):null;
+    if(this.pool){const r=await this.pool.query('UPDATE usuarios SET nombre_completo=$1,correo=$2,password_hash=COALESCE($3,password_hash) WHERE id_usuario=$4',[name,email,pw,id]);if(r.rowCount!==1)throw Error('Cuenta no encontrada');}
+    else{const u=this.users.find(x=>String(x.id_usuario)===String(id));if(!u)throw Error('Cuenta no encontrada');Object.assign(u,{nombre_completo:name,correo:email,...(pw?{password_hash:pw}:{})});}
+  }
   async close(){await this.pool?.end();}
 }

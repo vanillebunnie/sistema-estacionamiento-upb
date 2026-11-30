@@ -21,15 +21,15 @@ Configura ADMIN_EMAIL con tu correo de administración y ADMIN_PASSWORD con una 
 - Consulta: http://localhost:8788/
 - Administración: http://localhost:8788/admin
 
-Se puede probar sin BD. La interfaz indica claramente «Demostración en memoria» y los datos se pierden al terminar el proceso. La cuenta inicial de entorno sirve para configurar la primera cuenta de BD. Las cuentas nuevas tienen contraseñas scrypt; las cuentas antiguas con hashes de otro formato requieren una migración de contraseña y no se autentican automáticamente. No se almacenan contraseñas de texto plano en las tablas.
+Se puede probar sin BD. La interfaz indica claramente «Demostración en memoria» y los datos se pierden al terminar el proceso. La cuenta de entorno sirve únicamente para la inicialización y se convierte en una cuenta editable. Las cuentas de demostración y su configuración de seguridad se guardan en web/.private; las lecturas de demostración siguen en memoria. Las cuentas nuevas tienen contraseñas scrypt; las cuentas antiguas con hashes de otro formato requieren una migración de contraseña y no se autentican automáticamente. No se almacenan contraseñas de texto plano en las tablas.
 
 ## PostgreSQL de la universidad
 
-Copia la DATABASE_URL real de simulator/.env a web/.env (si contiene caracteres especiales, codifica los del usuario/contraseña en la URL). Revisa NODE_DB_ID con una consulta a nodos_iot. Selecciona solo el nodo de práctica de tu propia base. No ejecutes 01_schema.sql sobre la base existente: contiene DROP. No es necesaria una migración para esta versión.
+Copia la DATABASE_URL real de simulator/.env a web/.env (si contiene caracteres especiales, codifica los del usuario/contraseña en la URL). Revisa NODE_DB_ID con una consulta a nodos_iot. Selecciona solo el nodo de práctica de tu propia base. No ejecutes 01_schema.sql sobre la base existente: contiene DROP. Es necesario aplicar una vez database/03_web_auth.sql en la base de práctica antes de iniciar la administración. No borra datos ni cambia registros anteriores.
 
 El backend inserta en registros_monitoreo y consulta el historial del nodo configurado. Los controles actualizan estado_operativo e intervalo_sueno_seg del nodo seleccionado; detener o mantener pausa las inserciones, reanudar las continúa. El reinicio simulado dura 2.5 s y conserva los registros anteriores. Los estados de mantenimiento, pausa y reinicio se reflejan en la vista pública, que oculta las cantidades y los estados individuales no confirmados. La configuración de frecuencia se puede cambiar durante la ejecución y se guarda también en el nodo; al reiniciar el proceso se utiliza el intervalo de .env. La base debe estar accesible y el usuario debe tener permisos de SELECT/INSERT/UPDATE correspondientes. No ejecutes dos simuladores que escriban al mismo nodo simultáneamente.
 
-Si te conectas al servidor con SSH, puedes ejecutar el servidor web allí y usar un túnel SSH al puerto 8788 (localhost). No abras PostgreSQL ni el servidor anterior 8787 a Internet. Para acceso móvil en una red de confianza, WEB_HOST=0.0.0.0; no ingreses credenciales administrativas a través de redes no confiables sin HTTPS. Para producción se requiere HTTPS y COOKIE_SECURE=1.
+Si te conectas al servidor con SSH, puedes ejecutar el servidor web allí y usar un túnel SSH al puerto 8788 (localhost). No abras PostgreSQL ni el servidor anterior 8787 a Internet. Para acceso público móvil en una red de confianza, WEB_HOST=0.0.0.0. La API administrativa solo acepta loopback o un proxy HTTPS local explícitamente configurado; para acceso remoto utiliza un túnel SSH o HTTPS con ADMIN_ORIGIN, TRUST_PROXY=1 y COOKIE_SECURE=1.
 
 ## Módulos y alcance
 
@@ -44,3 +44,24 @@ Si te conectas al servidor con SSH, puedes ejecutar el servidor web allí y usar
 - La sustitución de la fuente por lecturas del nodo real corresponde a la segunda parte; no se afirma que el hardware esté integrado.
 
 Pruebas automatizadas (sin conexión a PostgreSQL real): `node --test web/parking.test.mjs web/admin.test.mjs`.
+
+
+## Mi cuenta y seguridad
+
+En PostgreSQL, antes de iniciar por primera vez esta versión, ejecuta **solo** la migración no destructiva en tu base de práctica. Desde la raíz del repositorio y con tus parámetros de conexión habituales:
+
+    psql -d NOMBRE_DE_TU_BASE -f database/03_web_auth.sql
+
+Si ya estás dentro de psql en el servidor, usa \i con la ruta absoluta al archivo. El propietario de la base o DBA debe ejecutar la migración. El usuario de la aplicación necesita SELECT y UPDATE sobre web_auth_state. No ejecutes 01_schema.sql: contiene DROP.
+
+En web/.env, configura ADMIN_NAME, ADMIN_EMAIL y ADMIN_PASSWORD para inicializar la primera cuenta. Si ese correo ya existe en la BD, no se sobrescribe: debe coincidir con una cuenta activa de Administrador que tenga contraseña scrypt válida. Si no coincide, configura un correo administrativo nuevo y único para la inicialización autorizada. Las cuentas antiguas con hashes incompatibles requieren una migración autorizada. Una vez inicializada, la cuenta se autentica desde el almacén, no desde .env. Puedes borrar ADMIN_PASSWORD del archivo después de verificar que funciona el inicio de sesión. Cambia el nombre, correo o contraseña en **Mi cuenta**; se revocan todas las sesiones de esa cuenta. Los correos son identificadores de acceso, no se verifica su propiedad por email (no hay servicio SMTP).
+
+En Mi cuenta puedes activar TOTP: escribe la contraseña actual, añade la clave mostrada manualmente a tu aplicación autenticadora (tipo basado en tiempo, seis dígitos, 30 segundos) y confirma. Guarda los ocho códigos de recuperación de un solo uso en un lugar privado. Puedes generar códigos incluso sin MFA. Si olvidas tu contraseña, usa «¿Olvidaste tu contraseña?» con un código de recuperación; si tenías MFA seguirá activa. Si pierdes todos los códigos y el dispositivo, será necesaria recuperación autorizada por el responsable del servidor; no hay recuperación automática por correo ni preguntas de seguridad. No publiques capturas de claves o códigos.
+
+Las contraseñas se guardan con scrypt, las claves TOTP con AES-256-GCM y los códigos de recuperación solo como hashes. La clave de cifrado se genera como archivo privado (web/.private/auth.json.key por defecto); **no debe perderse, compartirse ni subirse a GitHub**. Respáldala de forma segura separada de la base; perderla no desactiva MFA, pero inutiliza el autenticador hasta una recuperación autorizada con códigos. En demo se guarda el estado en web/.private/auth.json. En PostgreSQL se guarda en web_auth_state. Ejecuta una sola instancia administrativa por base; no se admite replicación concurrente del estado de autenticación. No alternes el mismo archivo de demo entre equipos.
+
+La API comprueba identidad y rol en el servidor, emplea cookies HttpOnly, SameSite=Strict, vencimiento por inactividad de 30 minutos y máximo de 8 horas, y limita intentos de acceso. No confía en el rol que declare el navegador. Los scripts de las páginas tienen hashes CSP; las mutaciones requieren cabecera propia y origen permitido. Las operaciones SQL siguen parametrizadas y los archivos estáticos se sirven por una lista cerrada. No se sirven .env, estado de autenticación, ni claves.
+
+Para producción, usa un usuario PostgreSQL exclusivo sin permisos de superusuario, CREATE, DROP o administración de roles; concede solo los permisos necesarios sobre usuarios, perfiles (SELECT), bitacora_accesos (INSERT), registros_monitoreo (SELECT/INSERT), nodos_iot (SELECT y UPDATE de estado/intervalo), zonas_estacionamiento (SELECT), alertas_nodos (SELECT/INSERT/UPDATE de atendida), web_auth_state (SELECT/UPDATE) y las secuencias necesarias. El DBA debe revisar privilegios heredados y limitar el acceso por pg_hba.conf/firewall. No publiques los puertos 5432 ni 8787. Detén el servidor antiguo del simulador que tenía controles sin autenticación; el servidor compartido ya ejecuta el motor del simulador internamente. Para HTTPS, configura un proxy inverso de confianza en loopback que sobrescriba X-Forwarded-Proto, use el dominio configurado en ADMIN_ORIGIN y solo exponga el puerto HTTPS. No actives TRUST_PROXY para un proxy no controlado. Haz una revisión de despliegue y respaldo antes de usar datos reales. La bitácora de acciones permanece en memoria; la auditoría persistente completa requiere trabajo adicional.
+
+Pruebas de seguridad y sincronización: node --test web/parking.test.mjs web/admin.test.mjs.
