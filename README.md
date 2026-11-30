@@ -127,12 +127,6 @@ git commit -m "Describe brevemente tu cambio"
 git push
 ```
 
-## Actividad 3.7 — Aplicación web de consulta pública
+## Actividades 3.5 y 3.7 — Aplicaciones web de monitoreo
 
-Desde la raíz del repositorio, con Node.js 20 o superior:
-
-```bash
-node web/server.mjs
-```
-
-Abre [http://localhost:8788](http://localhost:8788). Esta vista reutiliza el motor del simulador de la Act. 3.3, no requiere base de datos y funciona en computadora y celular. Para acceder desde el celular en la misma red, consulta [las instrucciones](web/README.md). No se exponen datos técnicos ni controles del administrador. Los cajones son una representación ilustrativa de la ocupación simulada, no posiciones reales.
+La consulta pública y la administración comparten un servidor y el motor de simulación. Consulta [la guía de ejecución y PostgreSQL](web/README.md). Las rutas locales son `/` y `/admin`, en el puerto 8788. El prototipo Electron y el simulador original se conservan como herramientas independientes; no deben escribir al mismo nodo simultáneamente.
