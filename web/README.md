@@ -43,4 +43,4 @@ Si te conectas al servidor con SSH, puedes ejecutar el servidor web allí y usar
 - Preferencias claro/oscuro, frecuencia, umbrales y aviso público. Umbrales, aviso, movimientos individuales y acciones de la sesión se conservan solo en memoria; persistencia completa y edición de perfiles/permisos quedan pendientes.
 - La sustitución de la fuente por lecturas del nodo real corresponde a la segunda parte; no se afirma que el hardware esté integrado.
 
-Prueba de la lógica de cajones: node --test web/parking.test.mjs.
+Pruebas automatizadas (sin conexión a PostgreSQL real): `node --test web/parking.test.mjs web/admin.test.mjs`.
