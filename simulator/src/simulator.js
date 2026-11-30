@@ -50,7 +50,7 @@ export class ParkingSensorSimulator extends EventEmitter {
   }
 
   configure(patch = {}) {
-    if (Number.isFinite(patch.capacity) && patch.capacity > 0) {
+    if (Number.isFinite(patch.capacity) && patch.capacity >= 0) {
       this.options.capacity = Math.floor(patch.capacity);
       this.state.vehiculos_detectados = clamp(
         this.state.vehiculos_detectados,
@@ -156,7 +156,7 @@ export class ParkingSensorSimulator extends EventEmitter {
   }
 
   generateConfidence() {
-    const occupancy = this.state.vehiculos_detectados / this.options.capacity;
+    const occupancy = this.state.vehiculos_detectados / Math.max(1,this.options.capacity);
     const crowdPenalty = occupancy > 0.9 ? 0.035 : 0;
     const next = clamp(randomBetween(0.86, 0.99) - crowdPenalty, 0.7, 0.99);
     this.state.confianza_ia_promedio = round(next, 3);
@@ -170,7 +170,7 @@ export class ParkingSensorSimulator extends EventEmitter {
 
   generateInference() {
     const occupancyFactor = Math.round(
-      (this.state.vehiculos_detectados / this.options.capacity) * 55
+      (this.state.vehiculos_detectados / Math.max(1,this.options.capacity)) * 55
     );
     const next = clamp(randomInt(90, 215) + occupancyFactor, 80, 320);
     this.state.tiempo_inferencia_ms = next;
@@ -208,7 +208,7 @@ export class ParkingSensorSimulator extends EventEmitter {
         0
       ),
       porcentaje_ocupacion: round(
-        (this.state.vehiculos_detectados / this.options.capacity) * 100,
+        (this.state.vehiculos_detectados / Math.max(1,this.options.capacity)) * 100,
         1
       )
     };
