@@ -126,3 +126,13 @@ git add .
 git commit -m "Describe brevemente tu cambio"
 git push
 ```
+
+## Actividad 3.7 — Aplicación web de consulta pública
+
+Desde la raíz del repositorio, con Node.js 20 o superior:
+
+```bash
+node web/server.mjs
+```
+
+Abre [http://localhost:8788](http://localhost:8788). Esta vista reutiliza el motor del simulador de la Act. 3.3, no requiere base de datos y funciona en computadora y celular. Para acceder desde el celular en la misma red, consulta [las instrucciones](web/README.md). No se exponen datos técnicos ni controles del administrador. Los cajones son una representación ilustrativa de la ocupación simulada, no posiciones reales.
