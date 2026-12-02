@@ -60,7 +60,7 @@ if(['login','mfa','recover','session','logout','account','account/mfa/start','ac
 const u=await accounts.auth(req);if(!u)return json(res,401,{error:'Inicia sesión'});const admin=u.nombre_perfil==='Administrador';
 if(method==='GET'&&path==='/api/admin/status')return json(res,200,{public:publicState(),record:lastRecord,interval:interval/1000,thresholds,notice,db:{mode:store.mode,error:store.error,saved:store.saved,lastSaved:store.lastSaved,node:store.node},slotEvents,events:store.events,alerts:await store.listAlerts(),nodeCode:simulator.options.nodeCode});
 if(method==='GET'&&path==='/api/admin/history'){const from=date(url.searchParams.get('from')),to=date(url.searchParams.get('to'));if(from&&to&&from>to)return json(res,400,{error:'Periodo inválido'});return json(res,200,{rows:await store.history(from,to),mode:store.mode});}
-if(method==='GET'&&path==='/api/admin/catalog')return json(res,200,{nodes:await store.catalog(),plan:publicState().slots,capacity:capacityOf(parking.value),configReady:parking.ready});
+if(method==='GET'&&path==='/api/admin/catalog')return json(res,200,{plan:publicState().slots,capacity:capacityOf(parking.value),configReady:parking.ready});
 if(method==='POST'&&path==='/api/admin/ack'){if(store.mode==='error')return json(res,503,{error:'PostgreSQL no está conectado'});const b=await body(req);await store.acknowledge(b.id);store.event(u.correo,'alert_ack',String(b.id));return json(res,200,{ok:true});}
 if(!admin)return json(res,403,{error:'Se requiere perfil Administrador'});
 if(method==='POST'&&path==='/api/admin/parking'){
@@ -88,4 +88,23 @@ return json(res,404,{error:'No encontrado'});
 }catch(e){console.error('[admin]',e.code||e.name);const known=['Hay una operación en curso','Acción inválida','Frecuencia: 1 a 300 segundos','PostgreSQL no está conectado','Fecha inválida','Solicitud inválida','Solicitud demasiado grande','Correo ya registrado','Perfil inexistente'];return json(res,400,{error:known.includes(e.message)?e.message:'No se pudo completar la operación.'});}});
 server.requestTimeout=15000;server.headersTimeout=10000;server.maxHeadersCount=80;
 server.listen(port,host,()=>console.log(`UPB: http://${host}:${port} | Administración: /admin | Base: ${store.mode}`));
-for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{clearTimeout(timer);simulator.stop();await queue;await store.close();server.close(()=>process.exit(0));});
+// Puerto opcional de consulta exclusivamente pública: nunca comparte rutas de administración.
+const publicHost=(process.env.WEB_PUBLIC_HOST||'').trim(),publicPort=Number(process.env.WEB_PUBLIC_PORT||8790);
+let publicServer=null;
+if(publicHost){
+ if(!Number.isInteger(publicPort)||publicPort<1||publicPort>65535||publicPort===port)throw Error('WEB_PUBLIC_PORT debe ser un puerto válido distinto de WEB_PORT');
+ const publicPaths=new Set(['/','/index.html','/upb.png']);
+ publicServer=http.createServer((req,res)=>{
+  const path=(req.url||'').split('?')[0],method=req.method;
+  if((method==='GET'||method==='HEAD')&&publicPaths.has(path)){
+   const a=assets[path];res.writeHead(200,{...base,'Content-Type':a[1]});return res.end(method==='HEAD'?undefined:a[2]);
+  }
+  if(method==='GET'&&path==='/api/availability')return json(res,200,publicState());
+  return json(res,404,{error:'No encontrado'});
+ });
+ publicServer.requestTimeout=15000;publicServer.headersTimeout=10000;publicServer.maxHeadersCount=80;
+ publicServer.on('error',e=>console.error('[public] No se pudo abrir la consulta pública:',e.code||e.name));
+ publicServer.listen(publicPort,publicHost,()=>console.log('Consulta pública: http://'+publicHost+':'+publicPort));
+}
+
+for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{clearTimeout(timer);simulator.stop();publicServer?.close();await queue;await store.close();server.close(()=>process.exit(0));});

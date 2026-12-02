@@ -1,4 +1,4 @@
-# Actividades 3.5 y 3.7 — Monitoreo web compartido
+# Actividades 3.6 y 3.7 — Monitoreo web compartido
 
 La aplicación web pública y la administración usan un único servidor y una única instancia de ParkingSensorSimulator (Act. 3.3). No es necesario ejecutar por separado simulator/src/server.js ni Electron. La consulta pública nunca recibe telemetría técnica, contraseñas o imágenes.
 
@@ -29,14 +29,14 @@ Copia la DATABASE_URL real de simulator/.env a web/.env (si contiene caracteres 
 
 El backend inserta en registros_monitoreo y consulta el historial del nodo configurado. Los controles actualizan estado_operativo e intervalo_sueno_seg del nodo seleccionado; detener o mantener pausa las inserciones, reanudar las continúa. El reinicio simulado dura 2.5 s y conserva los registros anteriores. Los estados de mantenimiento, pausa y reinicio se reflejan en la vista pública, que oculta las cantidades y los estados individuales no confirmados. La configuración de frecuencia se puede cambiar durante la ejecución y se guarda también en el nodo; al reiniciar el proceso se utiliza el intervalo de .env. La base debe estar accesible y el usuario debe tener permisos de SELECT/INSERT/UPDATE correspondientes. No ejecutes dos simuladores que escriban al mismo nodo simultáneamente.
 
-Si te conectas al servidor con SSH, puedes ejecutar el servidor web allí y usar un túnel SSH al puerto 8788 (localhost). No abras PostgreSQL ni el servidor anterior 8787 a Internet. Para acceso público móvil en una red de confianza, WEB_HOST=0.0.0.0. La API administrativa solo acepta loopback o un proxy HTTPS local explícitamente configurado; para acceso remoto utiliza un túnel SSH o HTTPS con ADMIN_ORIGIN, TRUST_PROXY=1 y COOKIE_SECURE=1.
+Si te conectas al servidor con SSH, puedes ejecutar el servidor web allí y usar un túnel SSH al puerto 8788 (localhost). No abras PostgreSQL ni el servidor anterior 8787 a Internet. Para acceso público móvil autorizado en una red de confianza, mantén WEB_HOST=127.0.0.1 y configura WEB_PUBLIC_HOST con la IP LAN del servidor y WEB_PUBLIC_PORT=8790 (o un puerto autorizado libre). Abre http://IP_LAN:8790 desde el teléfono. Este puerto sirve solo la consulta pública y sus recursos; ninguna ruta administrativa está habilitada. Ambos puertos comparten las mismas lecturas. No abras puertos en el firewall sin autorización del responsable de la red. La API administrativa solo acepta loopback o un proxy HTTPS local explícitamente configurado; para acceso remoto utiliza un túnel SSH o HTTPS con ADMIN_ORIGIN, TRUST_PROXY=1 y COOKIE_SECURE=1.
 
 ## Módulos y alcance
 
 - Login/logout con cookie HttpOnly, sesión de 8 h, limitación de intentos y autorización de API. Administrador gestiona configuración, usuarios y controles; operador consulta y atiende alertas; consulta pública sin login.
 - Dashboard y telemetría; estado operativo y 35 posiciones, 28 de uso general. Los estados individuales son ilustrativos y no se derivan de posiciones reales.
 - Historial filtrado por fecha del nodo configurado (hasta 500 lecturas) y movimientos por cajón de la sesión.
-- Catálogo de zonas y nodos existentes, plano físico fijo con configuración individual de tipo y habilitación. No permite crear o eliminar posiciones físicas.
+- Infraestructura del estacionamiento interno, plano físico fijo con configuración individual de tipo y habilitación. El nodo seleccionado se identifica en Resumen; las zonas históricas se conservan en PostgreSQL y no se muestran. No permite crear o eliminar posiciones físicas.
 - Alertas por batería y Wi-Fi simuladas, atención de incidencias; no hay sensor físico ni comando de reinicio físico todavía.
 - Estadísticas sobre lecturas consultadas y CSV / impresión a PDF.
 - Gestión de cuentas (crear, asignar perfil inicial, activar/desactivar), bitácora de acceso de cuentas de BD y acciones en memoria.
